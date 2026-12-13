@@ -32,8 +32,8 @@ use openssl::x509::X509;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 pub use std::rc::Rc as Retained;
 use webkit2gtk::{
-    NetworkProxyMode, NetworkProxySettings, SecurityManagerExt, SettingsExt, UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebContext, WebContextExt, WebInspectorExt,
-    WebViewExt, WebsiteDataManagerExt,
+    HardwareAccelerationPolicy, NetworkProxyMode, NetworkProxySettings, SecurityManagerExt, SettingsExt, UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebContext,
+    WebContextExt, WebInspectorExt, WebViewExt, WebsiteDataManagerExt,
 };
 use x11::xlib;
 
@@ -546,6 +546,12 @@ impl Native {
         content.add_script(&UserScript::new(BRIDGE_SCRIPT, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]));
 
         let web = webkit2gtk::WebView::builder().web_context(&context).user_content_manager(&content).build();
+        // rscode#327: WebKitGTK asks GDK for a GL context as the view realizes (its DMABUF renderer), and the
+        // offscreen window has none: the GError becomes a g_error, which GLib treats as fatal and aborts the editor.
+        // The view is painted offscreen and copied through cairo, so hardware acceleration buys nothing here.
+        if let Some(settings) = WebViewExt::settings(&web) {
+            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+        }
         // The page background shows until the host page paints, as the transparent iframe does upstream.
         web.set_background_color(&gdk::RGBA::new(0., 0., 0., 0.));
         load_with_http_rules(&web, &content, url);
