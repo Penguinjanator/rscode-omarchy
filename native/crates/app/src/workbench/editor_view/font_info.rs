@@ -114,8 +114,10 @@ const MONOSPACE_FAMILIES: &[&str] = if cfg!(target_os = "linux") {
 } else {
     &[EDITOR_FONT]
 };
-// The fork's default monospace first (2026-12-13): Source Code Pro — the package depends on `adobe-source-code-pro-fonts`, and a machine without it falls through to the next installed family.
-const LINUX_MONOSPACE_FAMILIES: &[&str] = &["Source Code Pro", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "Droid Sans Mono"];
+// The fork's default monospace first (2026-12-13): the repo's Fonts/ zips ship the nerd-fonts builds, whose
+// families carry the patch suffix; Mononoki leads, then the repo's other monospace fonts, and a machine without
+// them falls through to the next installed family.
+const LINUX_MONOSPACE_FAMILIES: &[&str] = &["Mononoki Nerd Font", "SauceCodePro Nerd Font", "Hack Nerd Font", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "Droid Sans Mono"];
 
 /// The CSS `font-family` list's families in order, unquoted; the generic name `monospace` expanded to the `monospace` families.
 fn font_family_candidates<'a>(list: &'a str, monospace: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
@@ -135,9 +137,11 @@ pub(in crate::workbench) fn resolve_family(list: &str, window: &Window) -> &'sta
         return family;
     }
     let text_system = window.text_system();
+    // Family names compare case-insensitively, as Chromium's fontconfig matching does: the font's family can
+    // differ in case from the name a setting or the monospace list spells it with (`mononoki`).
     let installed = |name: &str| {
         let font_id = text_system.resolve_font(&font(name.to_string()));
-        text_system.get_font_for_id(font_id).is_some_and(|font| font.family == name)
+        text_system.get_font_for_id(font_id).is_some_and(|font| font.family.eq_ignore_ascii_case(name))
     };
     // Every macOS ships Menlo: no lookup. Elsewhere it is probed like any other family.
     let family = first_installed(list, MONOSPACE_FAMILIES, |name| (cfg!(target_os = "macos") && name == EDITOR_FONT) || installed(name));

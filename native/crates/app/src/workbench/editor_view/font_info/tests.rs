@@ -33,16 +33,16 @@ fn monospace_takes_the_first_installed_family_else_menlo() {
     assert_eq!(first_installed("'No Such Font', monospace", LINUX_MONOSPACE_FAMILIES, |_| false), EDITOR_FONT);
 }
 
-/// The fork's default (2026-12-13): Source Code Pro heads the Linux monospace families, so the editor and the
-/// terminal (which inherits the editor's font) draw in it when installed; an explicit family still wins over the
-/// generic list, and a machine without it falls through to the next installed family as before.
+/// The fork's default (2026-12-13): the repo's Fonts/ zips ship nerd-fonts builds — Mononoki leads and the rest
+/// of the repo's monospace fonts follow, so the editor and the terminal draw in the first installed of them; an
+/// explicit family still wins over the generic list, and a machine without them falls through as before.
 #[test]
-fn source_code_pro_heads_the_linux_monospace_families() {
-    let with_scp = |name: &str| name == "Source Code Pro" || name == "DejaVu Sans Mono";
-    assert_eq!(first_installed("monospace", LINUX_MONOSPACE_FAMILIES, with_scp), "Source Code Pro");
-    assert_eq!(first_installed("'DejaVu Sans Mono', monospace", LINUX_MONOSPACE_FAMILIES, with_scp), "DejaVu Sans Mono", "an explicit family still wins over the generic list");
-    let without_scp = |name: &str| name == "DejaVu Sans Mono";
-    assert_eq!(first_installed("monospace", LINUX_MONOSPACE_FAMILIES, without_scp), "DejaVu Sans Mono", "a machine without Source Code Pro falls through");
+fn the_repo_fonts_head_the_linux_monospace_families() {
+    let with_repo_fonts = |name: &str| name == "Mononoki Nerd Font" || name == "SauceCodePro Nerd Font" || name == "Hack Nerd Font" || name == "DejaVu Sans Mono";
+    assert_eq!(first_installed("monospace", LINUX_MONOSPACE_FAMILIES, with_repo_fonts), "Mononoki Nerd Font");
+    assert_eq!(first_installed("'Hack Nerd Font', monospace", LINUX_MONOSPACE_FAMILIES, with_repo_fonts), "Hack Nerd Font", "an explicit family still wins over the generic list");
+    let without_repo_fonts = |name: &str| name == "DejaVu Sans Mono";
+    assert_eq!(first_installed("monospace", LINUX_MONOSPACE_FAMILIES, without_repo_fonts), "DejaVu Sans Mono", "a machine without the repo fonts falls through");
 }
 
 /// textEditor.ts `updateEditorConfiguration`: the code editor measures and draws with the user's `editor.fontSize`,
