@@ -170,7 +170,13 @@ impl Watcher {
         let recursive_roots: Arc<RecursiveRoots> = Arc::default();
         let restart_target: Arc<OnceLock<Polled>> = Arc::default();
         let handler = Handler { sender, errors: errors.clone(), recursive_roots: recursive_roots.clone(), restarts: Arc::default(), backend: 0, restart_target: restart_target.clone() };
-        let fs_events = Arc::new(Mutex::new(Box::new(notify::recommended_watcher(handler)?) as Backend));
+        // notify's recursive walk follows symlinked directories by default (`Config::follow_symlinks`), and a link
+        // to an ancestor of the watched tree sends it around the loop: a Wine prefix's `dosdevices/z:` to `/` under
+        // a watched home flooded the workbench with loop-detection errors and drowned it (2026-12-13). The walk
+        // descends into real directories only; the watched root itself still resolves through links, as notify
+        // always does, and only the inotify backend reads the knob (macOS's FSEvents and Windows do not).
+        let config = notify::Config::default().with_follow_symlinks(false);
+        let fs_events = Arc::new(Mutex::new(Box::new(<notify::RecommendedWatcher as notify::Watcher>::new(handler, config)?) as Backend));
         let batch_watches = watches.clone();
         let on_changes: OnChanges = Arc::new(Mutex::new(Some(Box::new(on_changes))));
         let batch_on_changes = on_changes.clone();
@@ -961,6 +967,59 @@ mod tests {
         drop(watcher);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(seen.try_iter().collect::<Vec<_>>(), [true, true]);
+    }
+
+    /// A recursive walk follows symlinked directories by default, and a link to an ancestor of the watched tree
+    /// sends it around the loop: notify's loop detection reports "symbolic link loop" per pass, which flooded a
+    /// workbench watching a home containing a Wine prefix (2026-12-13). The watcher does not follow links into
+    /// the walk; real directories still report.
+    #[cfg(unix)]
+    #[test]
+    fn a_recursive_watch_does_not_walk_a_link_to_an_ancestor() {
+        let dir = std::env::temp_dir().join(format!("files-watch-ancestor-loop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::os::unix::fs::symlink(&dir, dir.join("sub/loop")).unwrap();
+        let (errors, seen) = channel();
+        let mut watcher = Watcher::new(|_| {}).unwrap();
+        watcher.on_error(Arc::new(move |error: &notify::Error| errors.send(error.to_string()).unwrap()));
+        watcher.watch(1, &dir, true, &[]).unwrap();
+        // The walk runs on notify's thread: give one that follows the link time to report its loop.
+        std::thread::sleep(Duration::from_millis(500));
+        let messages: Vec<String> = seen.try_iter().collect();
+        assert!(messages.is_empty(), "the walk followed the link to an ancestor: {messages:?}");
+        watcher.unwatch(1);
+        drop(watcher);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With links not followed, the contents of a symlinked directory are not watched: a change in the target does
+    /// not arrive through the link, and the real directories under the root still report.
+    #[cfg(unix)]
+    #[test]
+    fn a_recursive_watch_does_not_report_below_a_symlinked_directory() {
+        let dir = std::env::temp_dir().join(format!("files-watch-symlinked-tree-{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("files-watch-symlinked-outside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+        let (changes, seen) = channel::<Vec<Change>>();
+        let mut watcher = Watcher::new(move |batch| {
+            let _ = changes.send(batch);
+        }).unwrap();
+        watcher.watch(1, &dir, true, &[]).unwrap();
+        std::fs::write(outside.join("b.txt"), "x").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(seen.try_recv().is_err(), "the change below the symlinked directory arrived");
+        std::fs::write(dir.join("real/a.txt"), "x").unwrap();
+        let reported = matches!(seen.recv_timeout(Duration::from_secs(5)), Ok(batch) if batch.iter().any(|change| change.path == dir.join("real/a.txt")));
+        assert!(reported, "the real directory did not report");
+        watcher.unwatch(1);
+        drop(watcher);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     /// parcelWatcher.ts `startWatching`: a recursive subscription that fails is `onUnexpectedError`, a flat one is
