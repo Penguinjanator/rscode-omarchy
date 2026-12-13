@@ -143,6 +143,21 @@ fn quit_the_only_window((workbench, cx, dir): (gpui::Entity<Workbench>, &mut Vis
     dir
 }
 
+/// A SIGTERM sets the flag the watcher polls instead of killing the process: the handler only stores a bool,
+/// and glibc's `signal` keeps it installed for the next one.
+#[cfg(unix)]
+#[test]
+fn a_sigterm_sets_the_shutdown_flag() {
+    // SAFETY: the handler installed here only stores to an atomic, and `raise` delivers SIGTERM to this
+    // thread, which runs that handler before `raise` returns.
+    unsafe {
+        libc::signal(libc::SIGTERM, super::on_sigterm as *const () as libc::sighandler_t);
+        libc::raise(libc::SIGTERM);
+    }
+    assert!(super::SHUTDOWN_SIGNALLED.load(Ordering::Relaxed));
+    super::SHUTDOWN_SIGNALLED.store(false, Ordering::Relaxed);
+}
+
 /// Leaves dirty `a.txt` in its group and opens `b.txt` in a new active group.
 fn open_b_in_another_group(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext, dir: &Path) {
     std::fs::write(dir.join("b.txt"), "b").unwrap();

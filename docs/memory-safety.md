@@ -71,6 +71,7 @@ Every file of `native/crates` that has `unsafe` code, with what it calls and the
 | `app/src/win32.rs` | Window style and z-order of an `HWND` | The window is alive. |
 | `app/src/workbench/accessibility.rs` | Two `NSApplication` accessibility methods replaced at run time | The replacements have the signatures of the originals and call them for other attributes. |
 | `app/src/workbench/dialogs.rs` | libc `uname` | A zeroed struct that the call fills with NUL-terminated strings. |
+| `app/src/workbench/lifecycle.rs` | libc `signal` | The handler only stores to an atomic; glibc's `signal` keeps SA_RESTART and leaves the signal mask alone, so children exec'd later keep SIG_DFL. |
 | `app/src/workbench/menubar.rs` | `NSMenuItem` with a selector | The selectors are ones AppKit answers. Main thread. |
 | `app/src/workbench/process_explorer.rs` | libc `kill`, `sysconf` | The pid is a row of the process list. |
 | `app/src/workbench/terminal_quick_fix.rs` | libc `kill` | The pid is a field of digits from `lsof`, never 0 or negative (`capture_pid`). |

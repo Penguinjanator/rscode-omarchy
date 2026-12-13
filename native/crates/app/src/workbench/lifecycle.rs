@@ -183,20 +183,20 @@ impl Workbench {
 
 /// lifecycleMainService.ts `quit`: every window's `onBeforeShutdown` for quit in turn; the app quits unless one vetoes.
 /// True when the app quits.
-pub(super) async fn quit_all_windows(cx: &mut AsyncWindowContext) -> bool {
-    let windows = cx.update(|_, cx| {
+pub(super) async fn quit_all_windows(cx: &mut AsyncApp) -> bool {
+    let windows: Vec<WindowHandle<Workbench>> = cx.update(|cx| {
         let mut windows: Vec<WindowHandle<Workbench>> = cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()).collect();
         windows.sort_by_key(|handle| handle.window_id().as_u64());
         windows
     });
-    for handle in windows.unwrap_or_default() {
+    for handle in windows {
         let Ok(veto) = handle.update(cx, |workbench, window, cx| workbench.veto_shutdown(ShutdownReason::Quit, window, cx)) else { continue };
         if veto.await.unwrap_or(true) {
             return false;
         }
     }
-    // An app update, not `cx.update`: a window update checks this window out, and `handle.update` of it fails.
-    AsyncApp::update(cx, |cx| {
+    // An app update, so the `handle.update` below does not check a window out, as a window update would.
+    cx.update(|cx| {
         save_windows_state(cx);
         for handle in cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()) {
             let _ = handle.update(cx, |workbench, _, _| workbench.delete_wait_markers());
@@ -204,6 +204,45 @@ pub(super) async fn quit_all_windows(cx: &mut AsyncWindowContext) -> bool {
         cx.quit();
     });
     true
+}
+
+/// The quit a SIGTERM asks for: set by [`on_sigterm`], polled by [`watch_shutdown_signal`].
+#[cfg(unix)]
+static SHUTDOWN_SIGNALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets the flag and nothing else: storing an atomic is async-signal-safe, and the signal mask stays untouched,
+/// so an exec'd child (the extension host) keeps SIGTERM's default disposition, as alacritty_terminal's tty
+/// resets the signals before its execs.
+#[cfg(unix)]
+extern "C" fn on_sigterm(_signal: std::ffi::c_int) {
+    SHUTDOWN_SIGNALLED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A Wayland compositor closes a window with SIGTERM — xdg-toplevel has no close request, and Hyprland's
+/// `killwindow` (Omarchy's Super+W) signals the client — and upstream's desktop main never handles it (its
+/// agentHost server does: agentHostServerMain.ts `process.on('SIGTERM', () => { void shutdown(); })`), so the
+/// session, `windowsState` and the hot-exit backups, is never written and the next start restores nothing.
+/// The fork difference (2026-12-13): trap SIGTERM and run the same graceful quit as the non-menu
+/// `workbench.action.quit`, saving on the way out. alacritty wakes its loop through a signal pipe and winit's
+/// `EventLoopProxy` (its `polling/signal.rs`); GPUI exposes no such proxy, so the flag is polled, the shape
+/// `webview/linux.rs` `pump_gtk` uses. A veto holds the quit; the next SIGTERM asks again. Run once at startup.
+#[cfg(unix)]
+pub(crate) fn watch_shutdown_signal(cx: &mut App) {
+    // SAFETY: `libc::signal` installs `on_sigterm`, which only stores to an atomic. glibc's `signal` keeps
+    // SA_RESTART semantics and leaves the process's signal mask alone, so children exec'd later keep SIG_DFL.
+    unsafe {
+        libc::signal(libc::SIGTERM, on_sigterm as *const () as libc::sighandler_t);
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+            if !SHUTDOWN_SIGNALLED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                continue;
+            }
+            let _ = quit_all_windows(cx).await;
+        }
+    })
+    .detach();
 }
 
 /// windowsStateHandler.ts `saveWindowsState`: the last window closed, else the active window, else the first; all

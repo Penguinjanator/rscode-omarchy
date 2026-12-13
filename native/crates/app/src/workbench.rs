@@ -63,7 +63,7 @@ mod dialog_view;
 mod backup_tracker;
 mod banner;
 mod dialogs;
-mod lifecycle;
+pub(crate) mod lifecycle;
 mod editor_commands;
 mod editor_menus;
 mod add_tab;

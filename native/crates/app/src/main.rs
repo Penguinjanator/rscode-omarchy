@@ -288,6 +288,8 @@ fn main() -> anyhow::Result<()> {
     application.run(move |cx: &mut App| {
         perf::mark("code/mainAppReady");
         workbench::accessibility::watch_assistive_apps(cx);
+        #[cfg(unix)]
+        workbench::lifecycle::watch_shutdown_signal(cx);
         #[cfg(target_os = "linux")]
         webview::pump_gtk(cx);
         // app.ts `macOpenFiles`: AppKit sends the launch's documents before `applicationDidFinishLaunching:`; they take the
