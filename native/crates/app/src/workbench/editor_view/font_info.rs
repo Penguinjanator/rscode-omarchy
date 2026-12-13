@@ -114,7 +114,8 @@ const MONOSPACE_FAMILIES: &[&str] = if cfg!(target_os = "linux") {
 } else {
     &[EDITOR_FONT]
 };
-const LINUX_MONOSPACE_FAMILIES: &[&str] = &["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "Droid Sans Mono"];
+// The fork's default monospace first (2026-12-13): Source Code Pro — the package depends on `adobe-source-code-pro-fonts`, and a machine without it falls through to the next installed family.
+const LINUX_MONOSPACE_FAMILIES: &[&str] = &["Source Code Pro", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "Droid Sans Mono"];
 
 /// The CSS `font-family` list's families in order, unquoted; the generic name `monospace` expanded to the `monospace` families.
 fn font_family_candidates<'a>(list: &'a str, monospace: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
