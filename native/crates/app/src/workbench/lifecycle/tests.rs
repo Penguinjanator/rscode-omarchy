@@ -97,6 +97,24 @@ fn quitting_the_only_window_saves_it_as_the_last_active_window(cx: &mut TestAppC
     assert_eq!(last_active.unwrap().folder, Some(Uri::file(&dir.to_string_lossy())));
 }
 
+/// Closing the last window with the compositor's close event quits the app through GPUI's automatic
+/// `LastWindowClosed` quit, which never reaches `quit_all_windows`: the app-quit observer writes the session
+/// from what `close_window` remembered, as upstream's before-quit save does.
+#[gpui::test]
+fn closing_the_only_window_saves_it_as_the_last_active_window(cx: &mut TestAppContext) {
+    let (workbench, cx, dir) = open(cx, r#"{ "files.hotExit": "off" }"#);
+    let dir = prepare_storage(&workbench, cx, &dir);
+    cx.update(|_, cx| super::watch_app_quit(cx));
+    workbench.update_in(cx, |workbench, window, cx| workbench.close_window(window, cx));
+    cx.run_until_parked();
+    // The production platform routes the automatic quit's `quit()` into `shutdown()`, which runs the
+    // observers; the test platform only records the request, so stand in for the routing here. The window
+    // is gone by now, so this goes through the app context, not the `VisualTestContext`'s window-bound one.
+    cx.cx.update(|cx| cx.shutdown());
+    let (last_active, _) = windows_state::load(&dir);
+    assert_eq!(last_active.unwrap().folder, Some(Uri::file(&dir.to_string_lossy())));
+}
+
 /// windowsStateHandler.ts `toWindowState`: a window on a folder of another scheme is saved with its `folderUri`.
 #[gpui::test]
 fn quitting_a_window_of_another_scheme_saves_its_uri(cx: &mut TestAppContext) {
@@ -133,14 +151,20 @@ fn reloading_reads_the_workspace_file_its_shutdown_saved(cx: &mut TestAppContext
 
 /// Quits the app from the window `open` made, its user data the window's folder; that folder.
 fn quit_the_only_window((workbench, cx, dir): (gpui::Entity<Workbench>, &mut VisualTestContext, PathBuf)) -> PathBuf {
-    workbench.update(cx, |workbench, _| workbench.skip_dialogs = true);
-    std::fs::create_dir_all(dir.join("User/globalStorage")).unwrap();
-    let shared_storage = Arc::new(Mutex::new(storage::Storage::in_memory()));
-    let app_state = crate::AppState { args: Vec::new(), runtime: exthost::Runtime::Bun, user_data: dir.clone(), app_root: dir.clone(), builtins: Vec::new(), user_extensions_folder: dir.join("extensions"), shared_storage };
-    cx.update(|_, cx| cx.set_global(app_state));
+    let dir = prepare_storage(&workbench, cx, &dir);
     workbench.update_in(cx, |_, window, cx| cx.spawn_in(window, async move |_, cx| _ = quit_all_windows(cx).await).detach());
     cx.run_until_parked();
     dir
+}
+
+/// The app state `open`'s window shuts down under: user data the window's folder, dialogs skipped.
+fn prepare_storage(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext, dir: &Path) -> PathBuf {
+    workbench.update(cx, |workbench, _| workbench.skip_dialogs = true);
+    std::fs::create_dir_all(dir.join("User/globalStorage")).unwrap();
+    let shared_storage = Arc::new(Mutex::new(storage::Storage::in_memory()));
+    let app_state = crate::AppState { args: Vec::new(), runtime: exthost::Runtime::Bun, user_data: dir.to_path_buf(), app_root: dir.to_path_buf(), builtins: Vec::new(), user_extensions_folder: dir.join("extensions"), shared_storage };
+    cx.update(|_, cx| cx.set_global(app_state));
+    dir.to_path_buf()
 }
 
 /// A SIGTERM sets the flag the watcher polls instead of killing the process: the handler only stores a bool,

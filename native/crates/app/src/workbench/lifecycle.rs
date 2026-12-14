@@ -218,14 +218,17 @@ extern "C" fn on_sigterm(_signal: std::ffi::c_int) {
     SHUTDOWN_SIGNALLED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// A Wayland compositor closes a window with SIGTERM — xdg-toplevel has no close request, and Hyprland's
-/// `killwindow` (Omarchy's Super+W) signals the client — and upstream's desktop main never handles it (its
-/// agentHost server does: agentHostServerMain.ts `process.on('SIGTERM', () => { void shutdown(); })`), so the
-/// session, `windowsState` and the hot-exit backups, is never written and the next start restores nothing.
-/// The fork difference (2026-12-13): trap SIGTERM and run the same graceful quit as the non-menu
-/// `workbench.action.quit`, saving on the way out. alacritty wakes its loop through a signal pipe and winit's
-/// `EventLoopProxy` (its `polling/signal.rs`); GPUI exposes no such proxy, so the flag is polled, the shape
-/// `webview/linux.rs` `pump_gtk` uses. A veto holds the quit; the next SIGTERM asks again. Run once at startup.
+/// SIGTERM reaches the app from outside the window system — a session logout or shutdown, `pkill`, a systemd
+/// user unit stopping it — and upstream's desktop main never handles it (its agentHost server does:
+/// agentHostServerMain.ts `process.on('SIGTERM', () => { void shutdown(); })`), so a signaled exit never ran
+/// the graceful quit and the session, `windowsState` and the hot-exit backups, was never written. A window
+/// close is not one of those exits: Hyprland's close dispatcher sends the xdg_toplevel `close` event — the
+/// protocol has carried it since v1 — and GPUI's Wayland backend delivers it to `on_window_should_close`,
+/// which `watch_window_close` answers with `close_window`. The fork difference (2026-12-13, premise corrected
+/// 2026-12-14): trap SIGTERM and run the same graceful quit as the non-menu `workbench.action.quit`, saving
+/// on the way out. alacritty wakes its loop through a signal pipe and winit's `EventLoopProxy` (its
+/// `polling/signal.rs`); GPUI exposes no such proxy, so the flag is polled, the shape `webview/linux.rs`
+/// `pump_gtk` uses. A veto holds the quit; the next SIGTERM asks again. Run once at startup.
 #[cfg(unix)]
 pub(crate) fn watch_shutdown_signal(cx: &mut App) {
     // SAFETY: `libc::signal` installs `on_sigterm`, which only stores to an atomic. glibc's `signal` keeps
@@ -241,6 +244,22 @@ pub(crate) fn watch_shutdown_signal(cx: &mut App) {
             }
             let _ = quit_all_windows(cx).await;
         }
+    })
+    .detach();
+}
+
+/// windowsStateHandler.ts writes the session when the app quits, whatever the quit. `quit_all_windows` saves
+/// before its `cx.quit()`, but GPUI also quits the app by itself once the last window goes — the `QuitMode`
+/// default is `LastWindowClosed` off macOS, the `quit_on_empty` check in `app.rs` — and that automatic quit
+/// never reaches `quit_all_windows`. Closing the last window with the compositor's close event takes that
+/// path: `close_window` remembers the window in `LastClosedWindow`, the app quits by itself, and the session
+/// used to die with the process. This observer runs on every quit GPUI performs, automatic included, so the
+/// write happens here once more for all paths; it is idempotent, and the quit path paying for it twice costs
+/// one small file. Run once at startup.
+pub(crate) fn watch_app_quit(cx: &mut App) {
+    cx.on_app_quit(|cx| {
+        save_windows_state(cx);
+        async {}
     })
     .detach();
 }

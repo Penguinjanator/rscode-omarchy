@@ -290,6 +290,7 @@ fn main() -> anyhow::Result<()> {
         workbench::accessibility::watch_assistive_apps(cx);
         #[cfg(unix)]
         workbench::lifecycle::watch_shutdown_signal(cx);
+        workbench::lifecycle::watch_app_quit(cx);
         #[cfg(target_os = "linux")]
         webview::pump_gtk(cx);
         // app.ts `macOpenFiles`: AppKit sends the launch's documents before `applicationDidFinishLaunching:`; they take the
