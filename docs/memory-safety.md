@@ -75,6 +75,7 @@ Every file of `native/crates` that has `unsafe` code, with what it calls and the
 | `app/src/workbench/dialogs.rs` | libc `uname` | The call writes only into the zeroed struct it is given; the strings are read from it without `unsafe`. |
 | `app/src/workbench/external_terminal/windows.rs` | `CreateProcessW`, process wait and exit query in the Windows test | The writable command line and terminated UTF-16 buffers live through creation. Each returned handle has one owner. The test holds its process handle through both calls. |
 | `app/src/workbench/lifecycle.rs` | libc `signal` | The handler only stores to an atomic; glibc's `signal` keeps SA_RESTART and leaves the signal mask alone, so children exec'd later keep SIG_DFL. |
+| `app/src/workbench/lifecycle/tests.rs` | libc `signal`, `raise` | The test installs the same handler, which only stores to an atomic, and `raise` delivers SIGTERM to the test's own thread, which runs the handler before `raise` returns; the flag is reset after the assert. |
 | `app/src/workbench/menubar.rs` | `NSMenuItem` with a selector | The selectors are ones AppKit answers. Main thread. |
 | `app/src/workbench/process_explorer.rs` | libc `kill`, `sysconf` | The pid is a row of the process list. |
 | `app/src/workbench/terminal_quick_fix.rs` | libc `kill` | The pid is a field of digits from `lsof`, never 0 or negative (`capture_pid`). |
