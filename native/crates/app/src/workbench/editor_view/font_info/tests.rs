@@ -84,11 +84,11 @@ fn terminal_appends_the_system_alias_after_explicit_fallbacks() {
 /// explicit family still wins over the generic list, and a machine without them falls through as before.
 #[test]
 fn the_repo_fonts_head_the_linux_monospace_families() {
-    let with_repo_fonts = |name: &str| name == "Mononoki Nerd Font" || name == "SauceCodePro Nerd Font" || name == "Hack Nerd Font" || name == "DejaVu Sans Mono";
-    assert_eq!(first_installed("monospace", LINUX_MONOSPACE_FAMILIES, with_repo_fonts), "Mononoki Nerd Font");
-    assert_eq!(first_installed("'Hack Nerd Font', monospace", LINUX_MONOSPACE_FAMILIES, with_repo_fonts), "Hack Nerd Font", "an explicit family still wins over the generic list");
-    let without_repo_fonts = |name: &str| name == "DejaVu Sans Mono";
-    assert_eq!(first_installed("monospace", LINUX_MONOSPACE_FAMILIES, without_repo_fonts), "DejaVu Sans Mono", "a machine without the repo fonts falls through");
+    let with_repo_fonts = |name: &str| (name == "Mononoki Nerd Font" || name == "SauceCodePro Nerd Font" || name == "Hack Nerd Font" || name == "DejaVu Sans Mono").then(|| name.to_owned());
+    assert_eq!(first_installed(&mut installed_families("monospace", LINUX_MONOSPACE_FAMILIES, with_repo_fonts)), "Mononoki Nerd Font");
+    assert_eq!(first_installed(&mut installed_families("'Hack Nerd Font', monospace", LINUX_MONOSPACE_FAMILIES, with_repo_fonts)), "Hack Nerd Font", "an explicit family still wins over the generic list");
+    let without_repo_fonts = |name: &str| (name == "DejaVu Sans Mono").then(|| name.to_owned());
+    assert_eq!(first_installed(&mut installed_families("monospace", LINUX_MONOSPACE_FAMILIES, without_repo_fonts)), "DejaVu Sans Mono", "a machine without the repo fonts falls through");
 }
 
 /// textEditor.ts `updateEditorConfiguration`: the code editor measures and draws with the user's `editor.fontSize`,
